@@ -1,0 +1,29 @@
+
+# Настройки окружения (ключи)
+.env
+readme_psw.txt
+
+# Виртуальные окружения
+.venv/
+
+venv/
+env/
+
+# Кэш Python
+__pycache__/
+*.py[cod]
+*.pyc
+
+
+# Настройки IDE
+.vscode/
+.idea/
+
+# Системные файлы
+.DS_Store
+Thumbs.db
+
+# Тестовые файлы
+main2.py
+
+
