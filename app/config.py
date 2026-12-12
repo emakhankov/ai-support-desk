@@ -34,11 +34,20 @@ class Settings(BaseSettings):
         default=80,
         gt=0,
         validation_alias="MAX_OUTPUT_TOKENS",
-    )
+        )
+
+    request_timeout_seconds: float = Field(
+    default=30.0,
+    gt=0.0,
+    validation_alias="REQUEST_TIMEOUT_SECONDS",
+        )
+
+    max_retries: int = Field(default=2, ge=0, le=5, validation_alias="MAX_RETRIES")
+    
     app_env: Literal["development", "test", "production"] = Field(
         default="development",
         validation_alias="APP_ENV",
-    )
+        )
 
     #env_file=".env" указывает локальный файл
     #env_file_encoding="utf-8" задает кодировку
