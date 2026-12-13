@@ -30,3 +30,4 @@ def run_console(service: SupportService, app_env: str, configured_model: str) ->
     print(f"Время ответа: {result.elapsed_seconds:.2f} с")
     print_usage(result)
     print(f"ID ответа: {result.response_id}")
+    print(f"Промпт: {result.prompt_id}@{result.prompt_version}")
