@@ -16,6 +16,7 @@ from app.llm.client import (
 
 from app.llm.errors import LLMClientError
 from app.prompts.support_chat import SUPPORT_CHAT_PROMPT
+from app.prompts.template import PromptTemplate
 
 from app.conversation_summary_service import (
     ConversationSummaryError,
@@ -24,10 +25,6 @@ from app.conversation_summary_service import (
 
 from collections.abc import Generator
 
-
-
-
-CHAT_INSTRUCTION = SUPPORT_CHAT_PROMPT.render()
 
 
 class ChatServiceError(RuntimeError):
@@ -75,30 +72,19 @@ class ChatSession:
 
 class ChatService:
     def __init__(
-        self,
-        llm_client: LLMClient,
-        history_policy: SlidingWindowHistory,
-        summary_service: ConversationSummaryService,
+            self,
+            llm_client: LLMClient,
+            history_policy: SlidingWindowHistory,
+            summary_service: ConversationSummaryService,
+            prompt: PromptTemplate = SUPPORT_CHAT_PROMPT,
     ) -> None:
         self._llm_client = llm_client
         self._history_policy = history_policy
         self._summary_service = summary_service
+        self._prompt = prompt
+        self._chat_instruction = prompt.render()
         self._sessions: dict[str, ChatSession] = {}
         self._sessions_lock = Lock()
-
-    def reply(self, session_id: str, user_text: str) -> ChatReply:
-        result: ChatReply | None = None
-
-        for event in self.stream_reply(session_id, user_text):
-            if isinstance(event, ChatStreamCompleted):
-                result = event.result
-
-        if result is None:
-            raise ChatServiceError(
-                "Поток завершился без итогового результата."
-        )
-
-        return result
 
     def stream_reply(
         self,
@@ -149,7 +135,7 @@ class ChatService:
                     ) from error
 
                 summary_updated = True
-                ummary_message = self._build_summary_message(new_summary)
+                summary_message = self._build_summary_message(new_summary)
                 if summary_message is None:
                     raise ChatServiceError(
                         "Не удалось подготовить новое summary."
@@ -221,8 +207,8 @@ class ChatService:
                 removed_history_messages=prepared.removed_history_messages,
                 estimated_prompt_tokens=prepared.estimated_tokens,
                 model=llm_completed.model,
-                prompt_id=SUPPORT_CHAT_PROMPT.prompt_id,
-                prompt_version=SUPPORT_CHAT_PROMPT.version,
+                prompt_id=self._prompt.prompt_id,
+                prompt_version=self._prompt.version,
                 elapsed_seconds=elapsed_seconds,
                 prompt_tokens=llm_completed.prompt_tokens,
                 completion_tokens=llm_completed.completion_tokens,
@@ -233,6 +219,20 @@ class ChatService:
             )
 
         yield ChatStreamCompleted(result=result)
+
+    def reply(self, session_id: str, user_text: str) -> ChatReply:
+        result: ChatReply | None = None
+
+        for event in self.stream_reply(session_id, user_text):
+            if isinstance(event, ChatStreamCompleted):
+                result = event.result
+
+        if result is None:
+            raise ChatServiceError(
+            "Поток завершился без итогового результата."
+            )
+
+        return result
 
     def reset_session(self, session_id: str) -> None:
         session_key = self._normalize_session_id(session_id)
@@ -265,12 +265,12 @@ class ChatService:
             raise ChatServiceError("Session ID не должен быть пустым.")
         return session_key
 
-    @staticmethod
-    def _build_developer_message() -> Message:
+    def _build_developer_message(self) -> Message:
         return {
             "role": "developer",
-            "content": CHAT_INSTRUCTION,
+            "content": self._chat_instruction,
         }
+
 
     @staticmethod
     def _build_user_message(user_text: str) -> Message:
