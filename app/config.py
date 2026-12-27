@@ -70,3 +70,12 @@ class Settings(BaseSettings):
         env_ignore_empty=True,
         extra="ignore",
     )
+
+    tool_max_steps: int = Field(
+    default=3,
+    ge=1,
+    le=5,
+    validation_alias="TOOL_MAX_STEPS"
+    )
+
+
