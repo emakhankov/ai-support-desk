@@ -22,7 +22,8 @@ from app.services.conversation_summary_service import (
 )
 
 from collections.abc import Generator
-
+import json
+from app.tools.execution import ToolAuditRecord
 
 
 class ChatServiceError(RuntimeError):
@@ -52,6 +53,11 @@ class ChatReply:
     tool_names: tuple[str, ...]    
 
 @dataclass(frozen=True)
+class ToolActionReply:
+    text: str
+    audit: ToolAuditRecord
+
+@dataclass(frozen=True)
 class ChatTextDelta:
     text: str
 
@@ -69,6 +75,7 @@ class ChatSession:
     messages: list[Message] = field(default_factory=list)
     summary: str | None = None
     lock: Lock = field(default_factory=Lock)
+    pending_confirmation_id: str | None = None
 
 
 class ChatService:
@@ -101,6 +108,13 @@ class ChatService:
         session = self._get_or_create_session(session_key)
 
         with session.lock:
+            
+            if session.pending_confirmation_id is not None:
+                raise ChatServiceError(
+                    "Сначала подтвердите действие командой "
+                    "/confirm или отмените его командой /cancel."
+                )
+    
             developer_message = self._build_developer_message()
             user_message = self._build_user_message(text)
             summary_message = self._build_summary_message(session.summary)
@@ -166,6 +180,11 @@ class ChatService:
             elapsed_seconds = perf_counter() - started_at
             reply_text = self._validate_reply(loop_result.text)
 
+            if loop_result.confirmation is not None:
+                session.pending_confirmation_id = (
+                    loop_result.confirmation.confirmation_id
+                )
+
             yield ChatTextDelta(text=reply_text)
 
             
@@ -220,6 +239,100 @@ class ChatService:
 
         return result
 
+    def confirm_pending(
+        self,
+        session_id: str,
+    ) -> ToolActionReply:
+        session_key = self._normalize_session_id(session_id)
+        session = self._get_or_create_session(session_key)
+
+        with session.lock:
+            confirmation_id = session.pending_confirmation_id
+            if confirmation_id is None:
+                raise ChatServiceError(
+                    "В этой сессии нет действия для подтверждения."
+                )
+
+            try:
+                execution = self._tool_loop.confirm(
+                    confirmation_id
+                )
+            except ToolLoopError as error:
+                raise ChatServiceError(
+                    f"Не удалось выполнить действие: {error}"
+                ) from error
+            finally:
+                session.pending_confirmation_id = None
+
+            payload = json.loads(execution.content)
+            text = (
+                "Результат подтвержденного действия:\n"
+                + json.dumps(
+                    payload,
+                    ensure_ascii=False,
+                    indent=2,
+                )
+            )
+            session.messages.extend(
+                [
+                    {
+                        "role": "user",
+                        "content": (
+                            "Подтверждаю ранее подготовленное "
+                            "действие."
+                        ),
+                    },
+                    {
+                        "role": "assistant",
+                        "content": text,
+                    },
+                ]
+            )
+            return ToolActionReply(
+                text=text,
+                audit=execution.audit,
+            )
+
+
+    def cancel_pending(
+        self,
+        session_id: str,
+    ) -> ToolActionReply:
+        session_key = self._normalize_session_id(session_id)
+        session = self._get_or_create_session(session_key)
+
+        with session.lock:
+            confirmation_id = session.pending_confirmation_id
+            if confirmation_id is None:
+                raise ChatServiceError(
+                    "В этой сессии нет действия для отмены."
+                )
+
+            try:
+                audit = self._tool_loop.cancel(confirmation_id)
+            except ToolLoopError as error:
+                raise ChatServiceError(
+                    f"Не удалось отменить действие: {error}"
+                ) from error
+            finally:
+                session.pending_confirmation_id = None
+
+            text = "Подготовленное действие отменено."
+            session.messages.extend(
+                [
+                    {
+                        "role": "user",
+                        "content": (
+                            "Отменяю ранее подготовленное "
+                            "действие."
+                        ),
+                    },
+                    {"role": "assistant", "content": text},
+                ]
+            )
+            return ToolActionReply(text=text, audit=audit)
+
+
     def reset_session(self, session_id: str) -> None:
         session_key = self._normalize_session_id(session_id)
 
@@ -230,9 +343,17 @@ class ChatService:
             return
 
         with session.lock:
+            confirmation_id = session.pending_confirmation_id
+            session.pending_confirmation_id = None
             session.messages.clear()
             session.summary = None
 
+        if confirmation_id is not None:
+            try:
+                self._tool_loop.cancel(confirmation_id)
+            except ToolLoopError:
+                pass
+            
     def _get_or_create_session(
         self,
         session_id: str,
