@@ -7,7 +7,7 @@ from docx.opc.exceptions import PackageNotFoundError
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
-from app.files.document_extraction import (
+from app.files.documents.extraction import (
     DocumentPart,
     DocumentReadError,
     EmptyDocumentError,
@@ -19,6 +19,7 @@ from app.files.document_extraction import (
 from app.files.validation import FileKind, ValidatedFile
 
 class DocxDocumentExtractor:
+    
     supported_kinds = frozenset({FileKind.DOCX})
 
     _heading_pattern = re.compile(r"^Heading ([1-9])$")
