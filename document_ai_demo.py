@@ -47,9 +47,9 @@ def print_result(result: DocumentAIResult) -> None:
         f"Промпт: {result.prompt_id}@{result.prompt_version}"
     )
     print(f"Модель: {result.model}")
+    print(f"Запросов к модели: {result.model_calls}")
     print(f"Токенов: {result.total_tokens}")
     print(f"Время: {result.elapsed_seconds:.2f} с")
-
 
 def run_case(
     service: DocumentAIService,
@@ -128,6 +128,22 @@ def main() -> None:
                     value_column="resolution_hours",
                 ),
             ),
+        )
+
+        run_case(
+            service,
+            "Анализ большого документа",
+            DocumentAIRequest(
+                source_path=(
+                    SAMPLE_FILES_ROOT
+                    / "large_support_handbook.md"
+                ),
+                question=(
+                    "Когда обращение передают на второй уровень "
+                    "и когда ему назначают критический приоритет?"
+                ),
+
+            ),          
         )
     finally:
         llm_client.close()
