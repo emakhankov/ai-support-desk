@@ -38,7 +38,7 @@ class InvalidDocumentAnalysisError(DocumentContentAnalyzerError):
 class DocumentAIResult:
     analysis: DocumentAnalysis
     source_name: str
-    source_kind: FileKind
+    source_kind: FileKind | str
     warnings: tuple[str, ...]
     model: str
     prompt_id: str

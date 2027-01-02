@@ -14,7 +14,7 @@ from app.services.document_ai_service import (
 from app.services.document_content_analyzer import DocumentAIResult
 
 import os
-
+import json
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -51,18 +51,54 @@ def print_result(result: DocumentAIResult) -> None:
     print(f"Токенов: {result.total_tokens}")
     print(f"Время: {result.elapsed_seconds:.2f} с")
 
+
+def print_json_report(result: DocumentAIResult) -> None:
+    report = {
+        "source": {
+            "name": result.source_name,
+            "kind": str(result.source_kind),
+            "warnings": list(result.warnings),
+        },
+        "analysis": result.analysis.model_dump(mode="json"),
+        "generation": {
+            "model": result.model,
+            "prompt_id": result.prompt_id,
+            "prompt_version": result.prompt_version,
+            "model_calls": result.model_calls,
+            "prompt_tokens": result.prompt_tokens,
+            "completion_tokens": result.completion_tokens,
+            "total_tokens": result.total_tokens,
+            "elapsed_seconds": round(result.elapsed_seconds, 2),
+            "response_id": result.response_id,
+        },
+    }
+
+    print("\nСтруктурированный JSON-отчёт")
+    print(
+        json.dumps(
+            report,
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+
+
+
+
 def run_case(
     service: DocumentAIService,
     title: str,
     request: DocumentAIRequest,
-) -> None:
+) -> DocumentAIResult | None:
     print(f"\n{title}")
 
     try:
         result = service.analyze(request)
         print_result(result)
+        return result
     except DocumentAIServiceError as error:
         print(f"Анализ не выполнен: {error}")
+        return None
 
 
 def main() -> None:
@@ -94,71 +130,28 @@ def main() -> None:
             allowed_root=SAMPLE_FILES_ROOT,
         )
 
-        run_case(
+        comparison_result = run_case(
             service,
-            "Анализ документа",
+            "Сравнение двух версий документа",
             DocumentAIRequest(
                 source_path=(
-                    SAMPLE_FILES_ROOT / "return_policy.pdf"
+                    SAMPLE_FILES_ROOT / "return_policy_v1.md"
+                ),
+                additional_document_paths=(
+                    SAMPLE_FILES_ROOT / "return_policy_v2.md",
                 ),
                 question=(
-                    "Какие условия возврата указаны в документе?"
+                    "Сравни две версии правил возврата. "
+                    "Перечисли только подтверждённые изменения "
+                    "в сроках и необходимых сведениях."
                 ),
+                require_human_review=True,
             ),
         )
 
-        run_case(
-            service,
-            "Анализ таблицы",
-            DocumentAIRequest(
-                source_path=(
-                    SAMPLE_FILES_ROOT / "support_requests.xlsx"
-                ),
-                question=(
-                    "Какие категории обрабатываются дольше всего?"
-                ),
-                sheet_name="Requests",
-                table_plan=TableAnalysisPlan(
-                    columns=(
-                        "category",
-                        "resolution_hours",
-                    ),
-                    group_by="category",
-                    operation="mean",
-                    value_column="resolution_hours",
-                ),
-            ),
-        )
+        if comparison_result is not None:
+            print_json_report(comparison_result)
 
-        run_case(
-            service,
-            "Анализ большого документа",
-            DocumentAIRequest(
-                source_path=(
-                    SAMPLE_FILES_ROOT
-                    / "large_support_handbook.md"
-                ),
-                question=(
-                    "Когда обращение передают на второй уровень "
-                    "и когда ему назначают критический приоритет?"
-                ),
-
-            ),          
-        )
-
-        run_case(
-            service,
-            "Анализ изображения",
-            DocumentAIRequest(
-                source_path=(
-                    SAMPLE_FILES_ROOT / "return_request.png"
-                ),
-                question=(
-                    "Какой товар возвращают, каков номер заказа "
-                    "и почему клиент оформляет возврат?"
-                ),
-            ),
-        )
     finally:
         llm_client.close()
 
