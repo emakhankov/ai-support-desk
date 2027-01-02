@@ -145,6 +145,20 @@ def main() -> None:
 
             ),          
         )
+
+        run_case(
+            service,
+            "Анализ изображения",
+            DocumentAIRequest(
+                source_path=(
+                    SAMPLE_FILES_ROOT / "return_request.png"
+                ),
+                question=(
+                    "Какой товар возвращают, каков номер заказа "
+                    "и почему клиент оформляет возврат?"
+                ),
+            ),
+        )
     finally:
         llm_client.close()
 
